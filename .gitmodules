@@ -1,9 +1,6 @@
 [submodule "AirbudsKit"]
 	path = AirbudsKit
 	url = git@github.com:cisumapp/AirbudsKit.git
-[submodule "DistributeSDK"]
-	path = DistributeSDK
-	url = git@github.com:ProjectDistribute/DistributeSDK.git
 [submodule "iTunesKit"]
 	path = iTunesKit
 	url = git@github.com:cisumapp/iTunesKit.git
