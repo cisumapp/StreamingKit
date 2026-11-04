@@ -41,14 +41,19 @@ Methods: `youtube.search query`, `youtube.resolve videoId [preferAudio]`, `itune
 
 ## The bridge
 
-There is one JNI export, `SwiftBridge.nativeCall(method, argsJson): String`. It returns JSON, and
-a Swift error reaches Kotlin as a `RuntimeException`. The Swift side blocks the calling thread
-until the async SDK call finishes, so Kotlin runs it on `Dispatchers.IO`. Cancelling the Kotlin
-coroutine does not cancel the Swift call.
+Two JNI exports. `SwiftBridge.nativeCallAsync(method, argsJson, callback)` starts the call as a
+Swift Task and returns a handle at once, and `nativeCancel(handle)` cancels that Task. The result
+arrives on `callback.onResult(json, error)` from a Swift thread. Kotlin wraps the pair in
+`suspendCancellableCoroutine`, so no Kotlin thread blocks on the network, and cancelling a
+coroutine (a superseded search, for example) stops the Swift work too.
 
-I wrote the JNI by hand instead of using swift-java `jextract --mode jni`. The API is seven
-string-in, JSON-out calls, and jextract would add a code generator, a Gradle plugin and a JDK
-requirement for no gain at that size. Switch to jextract if the API grows typed models.
+For JavaScript the call goes the other way. `JNI_OnLoad` caches `SwiftJS.evaluate`, a hidden
+WebView preloaded with YouTube's EJS solver, and installs it as `YouTubeJavaScript.evaluator`.
+This first version goes through the UI thread.
+
+I wrote the JNI by hand rather than using swift-java `jextract --mode jni`. The API is a handful
+of string-in, JSON-out calls, and jextract would add a code generator and a Gradle plugin for no
+gain at that size.
 
 ## Gotchas
 
@@ -78,5 +83,12 @@ requirement for no gain at that size. Switch to jextract if the API grows typed 
   web-player token.
 - **Canvas comes back `null` for anonymous tokens.** Pathfinder answers `"canvas": null`, and
   macOS does the same, so it is not caused by the port.
+- **Measure on release builds and on a real phone.** Debug Compose is several times slower. On a
+  16 GB Mac that is also running Xcode, the iOS simulator and Figma, the emulator swaps. Its GPU
+  calls then time out (4950 ms "frames" in gfxinfo) and its audio stutters, even though Android
+  reports 0 underruns for the app's track.
+- **KSP and Hilt on AGP 9:** KSP 2.2.x fails with AGP 9's built-in Kotlin, so this uses KSP
+  2.3.6. Hilt needs Dagger 2.59 or later, and `@Provides` functions need explicit return types.
+  Baseline Profile needs `androidx.baselineprofile` 1.5.0-alpha (1.4.x does not work with AGP 9).
 - **Size:** the stripped `libCisumBridge.so` is about 62 MB, mostly ICU data from
   FoundationInternationalization.
