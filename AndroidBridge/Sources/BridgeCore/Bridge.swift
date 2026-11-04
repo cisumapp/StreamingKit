@@ -58,20 +58,28 @@ public enum Bridge {
         case "youtube.resolve":
             let info = try await YouTubeStreamResolver.shared.resolve(
                 videoId: try arg("videoId"), preferAudio: args["preferAudio"] == "true")
-            // The format actually handed to the player (nil when it is the HLS manifest).
-            let playing = info.formats.first { $0.url != nil && $0.url == info.preferredStreamURL }
+            // Audio-only first. ExoPlayer starts a single audio file in one request; the HLS manifest
+            // (preferredStreamURL, what AVPlayer wants) costs a master + variant + segment round trip
+            // and carries video too. Measured on the emulator: 7.5 s from buffering to ready on HLS.
+            let url = info.bestAdaptiveAudioURL ?? info.preferredStreamURL
+            let playing = info.formats.first { $0.url != nil && $0.url == url }
             return try json([
                 "videoId": info.video.id,
                 "title": info.video.title,
                 "channel": info.video.channelTitle,
                 "duration": info.video.duration ?? 0,
-                "url": info.preferredStreamURL?.absoluteString ?? NSNull(),
+                "url": url?.absoluteString ?? NSNull(),
                 "hls": info.hlsURL?.absoluteString ?? NSNull(),
                 "formats": info.formats.count,
                 // The player's source line, "audio/mp4 · mp4a.40.2" on iOS: what is playing.
-                "mimeType": playing.map { String($0.mimeType.prefix { $0 != ";" }) } ?? (info.hlsURL != nil ? "HLS" : NSNull()),
+                "mimeType": playing.map { String($0.mimeType.prefix { $0 != ";" }) } ?? (url == info.hlsURL && url != nil ? "HLS" : NSNull()),
                 "codec": playing.flatMap { $0.mimeType.split(separator: "\"").dropFirst().first.map(String.init) } ?? NSNull(),
             ] as [String: Any])
+
+        // Session state every resolve needs (visitorData, signature timestamp): at launch, not on first tap.
+        case "youtube.warmUp":
+            await YouTubeStreamResolver.shared.warmUp()
+            return "true"
 
         case "youtube.solveN":
             // Throttle-token solve; on Android this runs in SwiftJS's WebView.
