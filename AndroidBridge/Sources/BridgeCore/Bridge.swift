@@ -110,19 +110,6 @@ public enum Bridge {
         }
     }
 
-    /// Blocking form for JNI threads. Kotlin calls it off the main thread.
-    public static func callBlocking(_ method: String, _ args: [String: String]) -> Result<String, Error> {
-        final class Box: @unchecked Sendable { var result: Result<String, Error> = .failure(Failure("no result")) }
-        let box = Box()
-        let done = DispatchSemaphore(value: 0)
-        Task {
-            do { box.result = .success(try await call(method, args)) } catch { box.result = .failure(error) }
-            done.signal()
-        }
-        done.wait()
-        return box.result
-    }
-
     static func encode<T: Encodable>(_ value: T) throws -> String {
         String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
     }

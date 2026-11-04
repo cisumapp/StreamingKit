@@ -14,7 +14,9 @@ for pair in argv.dropFirst() {
     if parts.count == 2 { args[parts[0]] = parts[1] }
 }
 
-switch Bridge.callBlocking(method, args) {
-case .success(let json): print(json)
-case .failure(let error): print("error: \(error)"); exit(1)
+do {
+    print(try await Bridge.call(method, args))
+} catch {
+    print("error: \(error)")
+    exit(1)
 }

@@ -8,7 +8,6 @@ import YouTubeSDK
 ///
 /// ponytail: blocks the calling Swift thread on a WebView round trip through the UI thread.
 /// Fine for the handful of challenge solves per stream; swap for an in-process engine if it shows up.
-private nonisolated(unsafe) var javaVM: UnsafeMutablePointer<JavaVM?>?
 private nonisolated(unsafe) var jsClass: jclass?
 private nonisolated(unsafe) var jsEvaluate: jmethodID?
 
@@ -34,36 +33,17 @@ public func JNI_OnLoad(_ vm: UnsafeMutablePointer<JavaVM?>, _ reserved: UnsafeMu
 }
 
 private func evaluateInWebView(_ script: String) -> String? {
-    guard let vm = javaVM, let jsClass, let jsEvaluate else { return nil }
-    let invoke = vm.pointee!.pointee
-
-    var rawEnv: UnsafeMutableRawPointer?
-    var attached = false
-    if invoke.GetEnv(vm, &rawEnv, jint(JNI_VERSION_1_6)) == JNI_EDETACHED {
-        var newEnv: UnsafeMutablePointer<JNIEnv?>?
-        guard invoke.AttachCurrentThread(vm, &newEnv, nil) == JNI_OK else { return nil }
-        rawEnv = UnsafeMutableRawPointer(newEnv)
-        attached = true
+    guard let jsClass, let jsEvaluate else { return nil }
+    return withAttachedEnv { env -> String? in
+        let jni = env.pointee!.pointee
+        guard let jScript = javaString(env, script) else { return nil }
+        defer { jni.DeleteLocalRef(env, jScript) }
+        var arg = jvalue(l: jScript)
+        let result = jni.CallStaticObjectMethodA(env, jsClass, jsEvaluate, &arg)
+        if jni.ExceptionCheck(env) == JNI_TRUE { jni.ExceptionClear(env); return nil }
+        guard let result else { return nil }
+        defer { jni.DeleteLocalRef(env, result) }
+        return swiftString(env, result)
     }
-    // Detach again: Dispatch retires idle threads, and a thread that exits attached aborts the VM.
-    defer { if attached { _ = invoke.DetachCurrentThread(vm) } }
-    guard let env = rawEnv?.assumingMemoryBound(to: JNIEnv?.self) else { return nil }
-    let jni = env.pointee!.pointee
-
-    let units = Array(script.utf16)
-    guard let jScript = jni.NewString(env, units, jsize(units.count)) else { return nil }
-    defer { jni.DeleteLocalRef(env, jScript) }
-
-    var arg = jvalue(l: jScript)
-    let result = jni.CallStaticObjectMethodA(env, jsClass, jsEvaluate, &arg)
-    if jni.ExceptionCheck(env) == JNI_TRUE {
-        jni.ExceptionClear(env)
-        return nil
-    }
-    guard let result else { return nil }
-    defer { jni.DeleteLocalRef(env, result) }
-    guard let chars = jni.GetStringChars(env, result, nil) else { return nil }
-    defer { jni.ReleaseStringChars(env, result, chars) }
-    return String(utf16CodeUnits: chars, count: Int(jni.GetStringLength(env, result)))
 }
 #endif
