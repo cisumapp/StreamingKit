@@ -17,6 +17,7 @@ public enum Bridge {
     // Not `YouTube.shared`: that facade is @MainActor, and on Android nothing drains the main
     // queue (no Looper integration), so any main-actor hop from a JNI thread hangs forever.
     static let music = YouTubeMusicClient()
+    static let charts = YouTubeChartsClient()
     static let spotify = SpotifyPathfinderClient(auth: .headless())
 
     public static func call(_ method: String, _ args: [String: String]) async throws -> String {
@@ -29,9 +30,36 @@ public enum Bridge {
         case "youtube.search":
             return try encode(try await music.search(try arg("query")))
 
+        case "youtube.searchSongs":
+            return try encode(try await music.searchSongs(try arg("query")))
+
+        case "youtube.searchArtists":
+            return try encode(try await music.searchArtists(try arg("query")))
+
+        case "youtube.searchPlaylists":
+            return try encode(try await music.searchPlaylists(try arg("query")))
+
+        case "youtube.suggestions":
+            return try encode(try await music.getSearchSuggestions(query: try arg("query")))
+
+        // Charts: Discover and Home. kind = topSongs | topVideos | topArtists | trending.
+        case "youtube.charts":
+            let country = args["country"] ?? "US"
+            let items: [YouTubeChartItem]
+            switch try arg("kind") {
+            case "topSongs": items = try await charts.getTopSongs(country: country)
+            case "topVideos": items = try await charts.getTopVideos(country: country)
+            case "topArtists": items = try await charts.getTopArtists(country: country)
+            case "trending": items = try await charts.getTrending(country: country)
+            case let kind: throw Failure("youtube.charts: unknown kind '\(kind)'")
+            }
+            return try encode(items)
+
         case "youtube.resolve":
             let info = try await YouTubeStreamResolver.shared.resolve(
                 videoId: try arg("videoId"), preferAudio: args["preferAudio"] == "true")
+            // The format actually handed to the player (nil when it is the HLS manifest).
+            let playing = info.formats.first { $0.url != nil && $0.url == info.preferredStreamURL }
             return try json([
                 "videoId": info.video.id,
                 "title": info.video.title,
@@ -40,7 +68,10 @@ public enum Bridge {
                 "url": info.preferredStreamURL?.absoluteString ?? NSNull(),
                 "hls": info.hlsURL?.absoluteString ?? NSNull(),
                 "formats": info.formats.count,
-            ])
+                // The player's source line, "audio/mp4 · mp4a.40.2" on iOS: what is playing.
+                "mimeType": playing.map { String($0.mimeType.prefix { $0 != ";" }) } ?? (info.hlsURL != nil ? "HLS" : NSNull()),
+                "codec": playing.flatMap { $0.mimeType.split(separator: "\"").dropFirst().first.map(String.init) } ?? NSNull(),
+            ] as [String: Any])
 
         case "youtube.solveN":
             // Throttle-token solve; on Android this runs in SwiftJS's WebView.
