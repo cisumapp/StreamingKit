@@ -42,6 +42,11 @@ public enum Bridge {
                 "formats": info.formats.count,
             ])
 
+        case "youtube.solveN":
+            // Throttle-token solve; on Android this runs in SwiftJS's WebView.
+            let solved = await YouTubeJSResolver.shared.solveN(playerID: try arg("playerID"), n: try arg("n"))
+            return try json(["n": args["n"]!, "solved": solved as Any? ?? NSNull()] as [String: Any])
+
         case "itunes.search":
             return try encode(try await iTunesKit().searchSongs(term: try arg("term")))
 

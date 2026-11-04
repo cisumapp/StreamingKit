@@ -17,4 +17,8 @@ swift build -c release --product CisumBridge --swift-sdk "$SDK" --triple "$TRIPL
 mkdir -p "$OUT"
 "$LLVM/bin/llvm-strip" -o "$OUT/libCisumBridge.so" ".build/out/Products/Release-android-aarch64/libCisumBridge.so"
 cp "$LLVM/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$OUT/"
-ls -la "$OUT"
+# YouTube's EJS challenge solver, preloaded into SwiftJS's WebView (no JavaScriptCore on Android).
+ASSETS="$(dirname "$(dirname "$OUT")")/assets"
+mkdir -p "$ASSETS"
+cp ../YouTubeSDK/Sources/YouTubeSDK/Resources/yt.solver.*.min.js "$ASSETS/"
+ls -la "$OUT" "$ASSETS"
